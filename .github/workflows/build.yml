@@ -1,53 +1,53 @@
-name: Build Feixiao
-
+name: Build AirPort RTW88
 on:
   push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: macos-latest
     steps:
-      - name: Checkout Feixiao
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
           path: Feixiao
-
-      - name: Clone rtw88-stable
-        run: git clone --depth 1 https://github.com/thegwchr/rtw88-stable.git
-
-      - name: Download firmware blobs
+      - name: Restore upstream source dependencies
         run: |
-          cd Feixiao/firmware
-          for fw in rtw8822b_fw.bin rtw8822c_fw.bin rtw8821c_fw.bin \
-                     rtw8821a_fw.bin rtw8812a_fw.bin rtw8814a_fw.bin; do
+          set -eu
+          curl -fL --retry 3 https://github.com/xnoah222/Realtek-AirPort-Family/releases/download/1.0.1/Realtek.Airport.Family.v1.0.1.zip -o "$RUNNER_TEMP/source.zip"
+          mkdir -p "$RUNNER_TEMP/source"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/source"
+          src="$(find "$RUNNER_TEMP/source" -type d -name rtw88-stable -print -quit)"
+          test -n "$src"
+          test -f "$src/drivers/net/wireless/realtek/rtw88/rtw8821ce.c"
+          cp -R "$src" rtw88-stable
+          if [ ! -f Feixiao/AirPort_RTW88.kext/Contents/Info.plist ]; then
+            plist="$(find "$RUNNER_TEMP/source" -path '*/AirPort_RTW88.kext/Contents/Info.plist' -print -quit)"
+            test -n "$plist"
+            mkdir -p Feixiao/AirPort_RTW88.kext/Contents
+            cp "$plist" Feixiao/AirPort_RTW88.kext/Contents/Info.plist
+          fi
+      - name: Download firmware
+        working-directory: Feixiao
+        run: |
+          mkdir -p firmware
+          cd firmware
+          for fw in rtw8822b_fw.bin rtw8822c_fw.bin rtw8821c_fw.bin rtw8821a_fw.bin rtw8812a_fw.bin rtw8814a_fw.bin; do
             if [ ! -s "$fw" ]; then
-              curl -sLO "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtw88/$fw"
+              curl -fL --retry 3 "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtw88/$fw" -o "$fw"
             fi
           done
-          ls -lh *.bin
-
-      - name: Build kext and ctl
-        run: make all
+      - name: Build native kext
         working-directory: Feixiao
-
-      - name: Get git hash and kext UUID
-        id: ids
         run: |
-          echo "hash=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
-          echo "uuid=$(dwarfdump --uuid Feixiao/build/out/rtw88.kext/Contents/MacOS/rtw88 | awk '{print $2}')" >> $GITHUB_OUTPUT
-
-      - name: Create artifact zip
-        run: |
-          cd Feixiao/build/out
-          zip -r "${{ runner.temp }}/Feixiao_${{ steps.ids.outputs.hash }}_${{ steps.ids.outputs.uuid }}.zip" rtw88.kext rtw88ctl
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+          make clean
+          make airport
+          plutil -lint build/out/AirPort_RTW88.kext/Contents/Info.plist
+          lipo -verify_arch x86_64 build/out/AirPort_RTW88.kext/Contents/MacOS/AirPort_RTW88
+          cd build/out
+          zip -r "$RUNNER_TEMP/AirPort_RTW88.zip" AirPort_RTW88.kext
+      - uses: actions/upload-artifact@v4
         with:
-          name: Feixiao_${{ steps.ids.outputs.hash }}_${{ steps.ids.outputs.uuid }}
-          path: ${{ runner.temp }}/Feixiao_${{ steps.ids.outputs.hash }}_${{ steps.ids.outputs.uuid }}.zip
+          name: AirPort_RTW88-x86_64
+          path: ${{ runner.temp }}/AirPort_RTW88.zip
+          if-no-files-found: error
