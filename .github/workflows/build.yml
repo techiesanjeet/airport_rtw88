@@ -17,13 +17,18 @@ jobs:
           curl -fL --retry 3 https://github.com/xnoah222/Realtek-AirPort-Family/releases/download/1.0.1/Realtek.Airport.Family.v1.0.1.zip -o "$RUNNER_TEMP/source.zip"
           mkdir -p "$RUNNER_TEMP/source"
           unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/source"
+          echo "Archive contents:"
+          find "$RUNNER_TEMP/source" -maxdepth 5 -print | head -300
           src="$(find "$RUNNER_TEMP/source" -type d -name rtw88-stable -print -quit)"
-          test -n "$src"
-          test -f "$src/drivers/net/wireless/realtek/rtw88/rtw8821ce.c"
+          if [ -z "$src" ]; then
+            echo "::error::Archive does not contain rtw88-stable directory"
+            exit 1
+          fi
+          test -f "$src/drivers/net/wireless/realtek/rtw88/rtw8821ce.c" || { echo "::error::Missing expected driver source"; exit 1; }
           cp -R "$src" rtw88-stable
           if [ ! -f Feixiao/AirPort_RTW88.kext/Contents/Info.plist ]; then
             plist="$(find "$RUNNER_TEMP/source" -path '*/AirPort_RTW88.kext/Contents/Info.plist' -print -quit)"
-            test -n "$plist"
+            test -n "$plist" || { echo "::error::Missing AirPort Info.plist"; exit 1; }
             mkdir -p Feixiao/AirPort_RTW88.kext/Contents
             cp "$plist" Feixiao/AirPort_RTW88.kext/Contents/Info.plist
           fi
